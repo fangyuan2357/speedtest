@@ -1,0 +1,64 @@
+# 高校网络测速站 —— 生产部署模板（与 EduTech.AI 部署指南保持一致）
+#
+# 使用步骤：
+#   1. cp .env.example .env && chmod 600 .env，修改其中的数据库与统计页密码；
+#   2. 准备站点目录 ./site（可从 ../docker/default-site/ 复制并填写 site-config.json，放上 logo.png / icon.png）；
+#   3. 启动：docker compose up -d
+#   4. 仅修改 ./site/site-config.json 或校徽后：docker compose restart speedtest（无需重建镜像）
+#
+# 注意：
+#   - PostgreSQL 18+ 官方镜像的数据目录为 /var/lib/postgresql（内含 18/docker 子目录），
+#     不要再挂载到旧版路径 /var/lib/postgresql/data。若沿用 PG 17 及以前的数据卷，请改用 postgres:17-alpine 并挂载 /var/lib/postgresql/data。
+
+name: ${COMPOSE_PROJECT_NAME:-librespeed}
+
+services:
+  pg:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: "librespeed"
+      POSTGRES_DB: "librespeed"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD}"
+      TZ: "Asia/Shanghai"
+      PGTZ: "Asia/Shanghai"
+    volumes:
+      - ${PG_INIT_SQL:-../results/telemetry_postgresql.sql}:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U librespeed -d librespeed"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  speedtest:
+    image: ${SPEEDTEST_IMAGE:-ghcr.io/fangyuan2357/speedtest:latest}
+    environment:
+      # 统计页登录密码（仅 ENABLE_STATS=true 时使用）
+      PASSWORD: "${SPEEDTEST_PASSWORD:?请在 .env 中设置 SPEEDTEST_PASSWORD}"
+      TELEMETRY: "true"
+      # 需要在线查看测速记录时改为 "true"，访问 /results/stats.php
+      ENABLE_STATS: "${ENABLE_STATS:-false}"
+      # 是否在首页「最近 7 日测速记录」中对客户端 IP 末两段脱敏（如 10.10.*.*）
+      MASK_RECENT_IPS: "${MASK_RECENT_IPS:-false}"
+      # 是否在入库时完全抹除客户端 IP（置为 0.0.0.0）
+      REDACT_IP_ADDRESSES: "${REDACT_IP_ADDRESSES:-false}"
+      DB_HOSTNAME: "pg"
+      DB_NAME: "librespeed"
+      DB_USERNAME: "librespeed"
+      # 必须与上方 pg 服务的 POSTGRES_PASSWORD 一致
+      DB_PASSWORD: "${POSTGRES_PASSWORD}"
+      DB_TYPE: "postgresql"
+      TZ: "Asia/Shanghai"
+    ports:
+      - "${HTTP_PORT:-80}:8080"
+    volumes:
+      # 学校定制目录（只读挂载）：换校徽 / 改文案只需改此目录后重启容器
+      - ${SITE_DIR:-./site}:/speedtest-site:ro
+    depends_on:
+      pg:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pg_data:

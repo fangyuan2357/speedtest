@@ -100,9 +100,12 @@
 		}
 
 		/**
-		 * 读取 server-list.json 并初始化节点下拉。
+		 * 读取 server-list.json（或由 SERVER_LIST_URL 注入的地址）并初始化节点下拉。
 		 */
 		function initServers() {
+			var listUrl = (typeof SPEEDTEST_SERVERS === "string" && SPEEDTEST_SERVERS)
+				? SPEEDTEST_SERVERS
+				: "server-list.json";
 			var xhr = new XMLHttpRequest();
 			xhr.onload = function () {
 				if (xhr.status < 200 || xhr.status >= 300) {
@@ -118,7 +121,7 @@
 			xhr.onerror = function () {
 				useStandalone();
 			};
-			xhr.open("GET", "server-list.json");
+			xhr.open("GET", listUrl);
 			xhr.send();
 		}
 
@@ -170,7 +173,7 @@
 			if (s.getState() == 3) {
 				//speed test is running, abort
 				s.abort();
-				data = null;
+				uiData = null;
 				I("startStopBtn").className = "";
 				if (window.ClassicChrome) ClassicChrome.setMainButtonLabel("start");
 				else I("startStopBtn").setAttribute("aria-label", "Start");
@@ -825,6 +828,9 @@
 		</div>
 		<p id="site-footer-notice" class="site-footer-notice" data-site-footer-en="__LIBRESPEED_FOOTER_EN__"
 			data-site-footer-zh="__LIBRESPEED_FOOTER_ZH__">__LIBRESPEED_FOOTER_VISIBLE__</p>
+		<p style="margin: 0.75em 0 1.5em;">
+			<a class="privacy" href="#" onclick="I('privacyPolicy').style.display='';return false;" data-i18n="privacyTitle">Privacy Policy</a>
+		</p>
 	</div>
 	<div id="privacyPolicy" style="display:none">
 		<h2 data-i18n="privacyTitle">Privacy Policy</h2>

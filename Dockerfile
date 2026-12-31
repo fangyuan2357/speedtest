@@ -1,17 +1,23 @@
-FROM php:8-apache
+FROM php:8.5-apache
 
-# 换成阿里云 Debian 镜像（添加在这一行之后）
-RUN sed -i 's|http://deb.debian.org/debian|http://mirrors.aliyun.com/debian|g' /etc/apt/sources.list.d/debian.sources \
-    && sed -i 's|http://deb.debian.org/debian-security|http://mirrors.aliyun.com/debian-security|g' /etc/apt/sources.list.d/debian.sources
-    
-# docker-php-extension-installer（脚本本地化，构建不再依赖 GitHub 网络）
-COPY docker/install-php-extensions /usr/local/bin/install-php-extensions
-RUN chmod 0755 /usr/local/bin/install-php-extensions
+# 可选 Debian APT 镜像源（国内本地构建可传 --build-arg APT_MIRROR=mirrors.aliyun.com）
+ARG APT_MIRROR=""
+RUN if [ -n "$APT_MIRROR" ]; then \
+        sed -i "s|http://deb.debian.org|http://${APT_MIRROR}|g; s|https://deb.debian.org|https://${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; \
+    fi
 
-# Install extensions and cleanup in a single layer to reduce image size
-RUN install-php-extensions iconv gd pdo pdo_mysql pdo_pgsql pgsql \
+# Install core PHP extensions natively (no external installer script needed; compatible with PHP 8.5/8.6+)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libfreetype6-dev \
+        libjpeg62-turbo-dev \
+        libpng-dev \
+        libwebp-dev \
+        libpq-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+    && docker-php-ext-install -j"$(nproc)" gd pdo_mysql pdo_pgsql pgsql \
+    && php -r 'foreach (["gd", "iconv", "pdo", "pdo_mysql", "pdo_pgsql", "pgsql"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "Missing PHP extension: $e\n"); exit(1); } }' \
     && rm -f /usr/src/php.tar.xz /usr/src/php.tar.xz.asc \
-    && apt-get autoremove -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
@@ -45,6 +51,7 @@ ENV PASSWORD=password
 ENV TELEMETRY=false
 ENV ENABLE_ID_OBFUSCATION=false
 ENV REDACT_IP_ADDRESSES=false
+ENV MASK_RECENT_IPS=false
 ENV WEBPORT=8080
 ENV USE_NEW_DESIGN=false
 # Optional one-line notice under the speedtest UI (see entrypoint.sh FOOTER_NOTICE)
@@ -61,12 +68,12 @@ ENV ENABLE_STATS=false
 STOPSIGNAL SIGWINCH
 
 # Add labels for better metadata
-LABEL org.opencontainers.image.title="LibreSpeed"
-LABEL org.opencontainers.image.description="A Free and Open Source speed test that you can host on your server(s)"
-LABEL org.opencontainers.image.vendor="LibreSpeed"
-LABEL org.opencontainers.image.url="https://github.com/librespeed/speedtest"
-LABEL org.opencontainers.image.source="https://github.com/librespeed/speedtest"
-LABEL org.opencontainers.image.documentation="https://github.com/librespeed/speedtest/blob/master/doc_docker.md"
+LABEL org.opencontainers.image.title="LibreSpeed (Campus Custom Edition)"
+LABEL org.opencontainers.image.description="LibreSpeed with site-config.json branding, campus IP segment labels, and multi-node support"
+LABEL org.opencontainers.image.vendor="fangyuan2357"
+LABEL org.opencontainers.image.url="https://github.com/fangyuan2357/speedtest"
+LABEL org.opencontainers.image.source="https://github.com/fangyuan2357/speedtest"
+LABEL org.opencontainers.image.documentation="https://github.com/fangyuan2357/speedtest/blob/master/README.md"
 LABEL org.opencontainers.image.licenses="LGPL-3.0-or-later"
 
 # Add health check

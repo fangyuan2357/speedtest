@@ -1,0 +1,51 @@
+---
+# LibreSpeed Role 默认变量（均可在 group_vars 或 host_vars 中覆盖）
+librespeed_deploy_dir: "/docker/librespeed"
+librespeed_project_name: "librespeed"
+librespeed_image: "ghcr.io/fangyuan2357/speedtest:latest"
+librespeed_pg_image: "postgres:18-alpine"
+librespeed_http_port: 80
+librespeed_timezone: "Asia/Shanghai"
+
+# standalone | dual | frontend | backend
+librespeed_mode: "standalone"
+
+# 自动化开关
+librespeed_install_docker: false
+librespeed_docker_rhel_repo_url: "https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo"
+librespeed_docker_debian_mirror: "https://mirrors.aliyun.com/docker-ce/linux"
+librespeed_manage_firewall: true
+librespeed_pull_image: true
+librespeed_verify_health: true
+
+# 数据库与统计页密码（生产部署务必在 group_vars / host_vars / ansible-vault 中覆盖）
+librespeed_postgres_user: "librespeed"
+librespeed_postgres_db: "librespeed"
+librespeed_postgres_password: ""
+librespeed_stats_password: ""
+librespeed_telemetry: true
+librespeed_enable_stats: false
+librespeed_mask_recent_ips: false
+librespeed_redact_ip_addresses: false
+
+# 本地仓库中 telemetry_postgresql.sql 的默认位置（相对 playbook_dir）
+librespeed_pg_init_sql_src: "{{ playbook_dir }}/../../results/telemetry_postgresql.sql"
+
+# 站点品牌定制字段（生成 site/site-config.json）
+librespeed_site_name: "LibreSpeed"
+librespeed_title_zh: "LibreSpeed 网络测速"
+librespeed_title_en: "LibreSpeed Speed Test"
+librespeed_footer_zh: ""
+librespeed_footer_en: ""
+librespeed_privacy_email: ""
+librespeed_logo_src: ""
+librespeed_logo_filename: "logo.png"
+librespeed_icon_src: ""
+librespeed_icon_filename: "icon.png"
+librespeed_ip_segments: []
+librespeed_recent_columns:
+  - time
+  - clientIp
+  - dl
+  - ul
+librespeed_server_list: []

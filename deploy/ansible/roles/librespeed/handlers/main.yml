@@ -1,0 +1,7 @@
+---
+- name: Restart speedtest container
+  ansible.builtin.command:
+    cmd: docker compose restart speedtest
+    chdir: "{{ librespeed_deploy_dir }}"
+  register: _librespeed_restart
+  changed_when: _librespeed_restart.rc == 0

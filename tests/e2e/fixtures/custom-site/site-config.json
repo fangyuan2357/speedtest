@@ -6,11 +6,14 @@
     "titleEn": "Grüße \"Tempo\" 'Österreich' - Custom Site",
     "footerZh": "",
     "footerEn": "",
-    "logo": "",
+    "logo": "logo.svg",
     "icon": ""
   },
-  "privacyEmail": "",
-  "ipSegments": [],
+  "privacyEmail": "privacy@example.edu.cn",
+  "ipSegments": [
+    { "cidr": "203.0.113.5", "zh": "信息中心专线", "en": "IT Center Line" },
+    { "cidr": "2001:db8::1", "zh": "校园网 IPv6 单机", "en": "Campus IPv6 Host" }
+  ],
   "recentColumns": ["time", "clientIp", "dl", "ul"],
   "serverList": []
 }

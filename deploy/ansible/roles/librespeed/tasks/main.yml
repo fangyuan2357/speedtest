@@ -1,0 +1,22 @@
+---
+- name: Stage 1 | Preflight checks and Docker runtime
+  ansible.builtin.import_tasks: 01-preflight.yml
+  tags: [preflight]
+
+- name: Stage 2 | Render Compose, environment, SQL, and site branding config
+  ansible.builtin.import_tasks: 02-config.yml
+  tags: [config]
+
+- name: Stage 3 | Configure host firewall (firewalld / ufw)
+  ansible.builtin.import_tasks: 03-firewall.yml
+  when: librespeed_manage_firewall | bool
+  tags: [firewall]
+
+- name: Stage 4 | Pull image and start containers
+  ansible.builtin.import_tasks: 04-deploy.yml
+  tags: [deploy]
+
+- name: Stage 5 | Verify HTTP endpoints and database readiness
+  ansible.builtin.import_tasks: 05-verify.yml
+  when: librespeed_verify_health | bool
+  tags: [verify]

@@ -1,0 +1,77 @@
+---
+- name: Create LibreSpeed deployment directory
+  ansible.builtin.file:
+    path: "{{ librespeed_deploy_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create site customization directory
+  ansible.builtin.file:
+    path: "{{ librespeed_deploy_dir }}/site"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: librespeed_mode != 'backend'
+
+- name: Render .env file with restricted permissions (0600)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ librespeed_deploy_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Render docker-compose.yaml
+  ansible.builtin.template:
+    src: docker-compose.yaml.j2
+    dest: "{{ librespeed_deploy_dir }}/docker-compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Copy PostgreSQL initialization schema SQL
+  ansible.builtin.copy:
+    src: "{{ librespeed_pg_init_sql_src }}"
+    dest: "{{ librespeed_deploy_dir }}/telemetry_postgresql.sql"
+    owner: root
+    group: root
+    mode: "0644"
+  when: librespeed_mode != 'backend' and librespeed_telemetry | bool
+
+- name: Render site/site-config.json
+  ansible.builtin.template:
+    src: site-config.json.j2
+    dest: "{{ librespeed_deploy_dir }}/site/site-config.json"
+    owner: root
+    group: root
+    mode: "0644"
+  when: librespeed_mode != 'backend'
+  notify: Restart speedtest container
+
+- name: Upload custom school logo asset
+  ansible.builtin.copy:
+    src: "{{ librespeed_logo_src }}"
+    dest: "{{ librespeed_deploy_dir }}/site/{{ librespeed_logo_filename }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - librespeed_mode != 'backend'
+    - librespeed_logo_src | length > 0
+  notify: Restart speedtest container
+
+- name: Upload custom browser icon asset
+  ansible.builtin.copy:
+    src: "{{ librespeed_icon_src }}"
+    dest: "{{ librespeed_deploy_dir }}/site/{{ librespeed_icon_filename }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - librespeed_mode != 'backend'
+    - librespeed_icon_src | length > 0
+  notify: Restart speedtest container

@@ -1,0 +1,19 @@
+---
+# 示例：为单所学校或远端测速节点覆盖独立变量（放到 host_vars/<主机名>.yml）
+#
+# 场景 1：覆盖某校专属品牌与网段
+librespeed_site_name: "东校区网络中心"
+librespeed_title_zh: "东校区校园网测速"
+librespeed_title_en: "East Campus Speed Test"
+librespeed_http_port: 80
+librespeed_ip_segments:
+  - cidr: "10.20.0.0/16"
+    zh: "东校区有线网"
+    en: "East Campus Wired"
+  - cidr: "10.21.0.0/16"
+    zh: "东校区无线网"
+    en: "East Campus Wi-Fi"
+
+# 场景 2：如果是纯后端测速点，只需覆盖 mode 即可（不启动 PostgreSQL）：
+# librespeed_mode: "backend"
+# librespeed_telemetry: false

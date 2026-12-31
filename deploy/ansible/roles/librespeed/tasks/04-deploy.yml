@@ -1,0 +1,21 @@
+---
+- name: Pull container images via docker compose
+  ansible.builtin.command:
+    cmd: docker compose pull
+    chdir: "{{ librespeed_deploy_dir }}"
+  register: _librespeed_pull
+  changed_when: "'Pulled' in _librespeed_pull.stderr or 'Downloaded' in _librespeed_pull.stdout"
+  when: librespeed_pull_image | bool
+
+- name: Start or update LibreSpeed containers via docker compose
+  ansible.builtin.command:
+    cmd: docker compose up -d --remove-orphans
+    chdir: "{{ librespeed_deploy_dir }}"
+  register: _librespeed_up
+  changed_when: >-
+    'Started' in _librespeed_up.stderr or
+    'Recreated' in _librespeed_up.stderr or
+    'Created' in _librespeed_up.stderr
+
+- name: Flush handlers before running health verification
+  ansible.builtin.meta: flush_handlers

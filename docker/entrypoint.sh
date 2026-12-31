@@ -55,18 +55,39 @@ else
 fi
 
 
-# Set up backend side for standlone modes
+# Clean up any previous backend alias config
+rm -f /etc/apache2/conf-enabled/librespeed-backend-alias.conf /etc/apache2/conf.d/librespeed-backend-alias.conf 2>/dev/null || true
+
+# Set up backend side for standalone/dual modes
 if [[ "$MODE" == "standalone" || "$MODE" == "dual" ]]; then
   cp -r /speedtest/backend/ /var/www/html/backend
-  if [ ! -z "$IPINFO_APIKEY" ]; then
-    sed -i s/\$IPINFO_APIKEY\ =\ \'\'/\$IPINFO_APIKEY\ =\ \'$IPINFO_APIKEY\'/g /var/www/html/backend/getIP_ipInfo_apikey.php
+  if [ -n "$IPINFO_APIKEY" ]; then
+    php -d display_startup_errors=0 -d display_errors=0 -r '
+      $f = "/var/www/html/backend/getIP_ipInfo_apikey.php";
+      $c = file_get_contents($f);
+      $val = var_export((string) getenv("IPINFO_APIKEY"), true);
+      $c = preg_replace_callback("/\\\$IPINFO_APIKEY\\s*=\\s*\x27[^\x27]*\x27/", function () use ($val) { return "\$IPINFO_APIKEY = " . $val; }, $c, 1);
+      file_put_contents($f, $c);
+    '
   fi
 fi
 
 if [ "$MODE" == "backend" ]; then
   cp -r /speedtest/backend/* /var/www/html
-  if [ ! -z "$IPINFO_APIKEY" ]; then
-    sed -i s/\$IPINFO_APIKEY\ =\ \'\'/\$IPINFO_APIKEY\ =\ \'$IPINFO_APIKEY\'/g /var/www/html/getIP_ipInfo_apikey.php
+  if [ -n "$IPINFO_APIKEY" ]; then
+    php -d display_startup_errors=0 -d display_errors=0 -r '
+      $f = "/var/www/html/getIP_ipInfo_apikey.php";
+      $c = file_get_contents($f);
+      $val = var_export((string) getenv("IPINFO_APIKEY"), true);
+      $c = preg_replace_callback("/\\\$IPINFO_APIKEY\\s*=\\s*\x27[^\x27]*\x27/", function () use ($val) { return "\$IPINFO_APIKEY = " . $val; }, $c, 1);
+      file_put_contents($f, $c);
+    '
+  fi
+  # 兼容主站 serverList 中写 http://<节点>/backend 或 http://<节点> 两种写法
+  if is_alpine; then
+    printf 'Alias /backend /var/www/html\n' > /etc/apache2/conf.d/librespeed-backend-alias.conf
+  else
+    printf 'Alias /backend /var/www/html\n' > /etc/apache2/conf-enabled/librespeed-backend-alias.conf
   fi
 fi
 
@@ -94,11 +115,11 @@ if [[ "$MODE" == "frontend" || "$MODE" == "dual" ||  "$MODE" == "standalone" ]];
     # generate config for just the local server
     echo '[{"name":"local","server":"/backend",  "dlURL": "garbage.php", "ulURL": "empty.php", "pingURL": "empty.php", "getIpURL": "getIP.php", "sponsorName": "", "sponsorURL": "", "id":1 }]' > /var/www/html/server-list.json
   fi
-  if [ ! -z "$SERVER_LIST_URL" ]; then
+  if [ -n "$SERVER_LIST_URL" ]; then
     echo "using SERVER_LIST_URL for frontend server list"
-    SERVER_LIST_URL_ESCAPED=$(printf '%s\n' "$SERVER_LIST_URL" | sed 's/[&/\\]/\\&/g; s/\$/\\$/g')
-    sed -i "s/var SPEEDTEST_SERVERS = \"server-list.json\";/var SPEEDTEST_SERVERS = \"$SERVER_LIST_URL_ESCAPED\";/" /var/www/html/index-modern.html
-    sed -i "s/var SPEEDTEST_SERVERS = \\[/var SPEEDTEST_SERVERS = \"$SERVER_LIST_URL_ESCAPED\";\\n\\t\\t\\/\\*/" /var/www/html/index-classic.html
+    SERVER_LIST_URL_ESCAPED=$(printf '%s\n' "$SERVER_LIST_URL" | sed 's/[&|\\]/\\&/g; s/\$/\\$/g')
+    sed -i "s|var SPEEDTEST_SERVERS = \"server-list.json\";|var SPEEDTEST_SERVERS = \"$SERVER_LIST_URL_ESCAPED\";|" /var/www/html/index-modern.html
+    sed -i "s|var SPEEDTEST_SERVERS = \[\];|var SPEEDTEST_SERVERS = \"$SERVER_LIST_URL_ESCAPED\";|" /var/www/html/index-classic.html
   fi
 
   # 标题：经典页支持中英（规则乙：唯一来源 = site-config.json 的 default.titleZh / default.titleEn）
@@ -113,9 +134,8 @@ if [[ "$MODE" == "frontend" || "$MODE" == "dual" ||  "$MODE" == "standalone" ]];
   if [ ! -f "$SC_TT_FILE" ] && [ -f /speedtest/docker-site/site-config.json ]; then
     SC_TT_FILE=/speedtest/docker-site/site-config.json
   fi
-  # 用 PHP 解析 JSON（容器内有 PHP 8）：titleZh 缺省回退 name，titleEn 缺省回退 titleZh，
-  # 与 site-config.php 的归一化规则一致；值内换行替换为空格（单行注入场景）。
-  SC_TITLES=$(php -r '
+  # 用 PHP 解析 JSON（禁用启动/运行错误输出到 stdout，防止任何 PHP 告警污染页面标题）
+  SC_TITLES=$(php -d display_startup_errors=0 -d display_errors=0 -r '
     $file = $argv[1];
     // 兜底：镜像内置空白模板值（与 docker/default-site/site-config.json 保持一致）
     $zh = "LibreSpeed 网络测速"; $en = "LibreSpeed Speed Test";
@@ -230,19 +250,22 @@ fi
 if [ -d /var/www/html ]; then
   rm -rf /var/www/html/site 2>/dev/null || true
   if [ -d /speedtest-site ] && [ -n "$(ls -A /speedtest-site 2>/dev/null)" ]; then
-    echo "SiteConfig: using volume mount /speedtest-site -> /var/www/html/site"
-    ln -sfn /speedtest-site /var/www/html/site
+    if [ -f /speedtest-site/site-config.json ]; then
+      echo "SiteConfig: using volume mount /speedtest-site -> /var/www/html/site"
+      ln -sfn /speedtest-site /var/www/html/site
+    else
+      # 若只读挂载目录内只有图片资源而无 site-config.json，复制到可写目录后再补齐默认配置
+      echo "SiteConfig: /speedtest-site has assets without site-config.json, copying into /var/www/html/site"
+      mkdir -p /var/www/html/site
+      cp -a /speedtest-site/. /var/www/html/site/
+    fi
   elif [ -d /speedtest/docker-site ] && [ -n "$(ls -A /speedtest/docker-site 2>/dev/null)" ]; then
     echo "SiteConfig: copying defaults from /speedtest/docker-site"
     mkdir -p /var/www/html/site
     cp -a /speedtest/docker-site/. /var/www/html/site/
   else
-    echo "SiteConfig: no docker/site assets found, skipping /var/www/html/site"
-  fi
-  # 兼容直接请求 /favicon.ico 的浏览器与爬虫：用站点 icon 覆盖（PNG 内容，多数客户端可识别）
-  if [ -f /var/www/html/site/icon.png ]; then
-    cp -f /var/www/html/site/icon.png /var/www/html/favicon.ico
-    echo "SiteConfig: synced site/icon.png -> /var/www/html/favicon.ico"
+    echo "SiteConfig: no docker/site assets found, creating empty /var/www/html/site"
+    mkdir -p /var/www/html/site
   fi
 
   # 站点配置：若无挂载 site-config.json，生成默认配置（向后兼容纯环境变量部署）。
@@ -251,7 +274,7 @@ if [ -d /var/www/html ]; then
   # 页脚字段仍按原样由 FOOTER_NOTICE_* 环境变量提供（页脚行为未变）。
   if [ ! -f /var/www/html/site/site-config.json ]; then
     echo "SiteConfig: no site-config.json mounted, generating defaults (title from built-in template, footer from env)"
-    php -r '
+    php -d display_startup_errors=0 -d display_errors=0 -r '
       $tpl = @file_get_contents("/speedtest/docker-site/site-config.json");
       $tplObj = $tpl !== false ? json_decode($tpl, true) : null;
       $t = (is_array($tplObj) && isset($tplObj["default"]) && is_array($tplObj["default"]))
@@ -265,14 +288,31 @@ if [ -d /var/www/html ]; then
     '
   fi
 
+  # 兼容直接请求 /favicon.ico 的浏览器与爬虫：仅当配置了 icon 且文件安全存在时覆盖
+  SC_ICON_PATH=$(php -d display_startup_errors=0 -d display_errors=0 -r '
+    $raw = @file_get_contents("/var/www/html/site/site-config.json");
+    $j = $raw !== false ? json_decode($raw, true) : null;
+    $rel = (is_array($j) && isset($j["default"]["icon"]) && is_string($j["default"]["icon"])) ? trim($j["default"]["icon"]) : "";
+    if ($rel === "" || $rel[0] === "/" || strpos($rel, "..") !== false) { exit(0); }
+    $base = realpath("/var/www/html/site");
+    $full = $base !== false ? realpath($base . "/" . $rel) : false;
+    if ($full !== false && is_file($full) && strpos($full, $base . DIRECTORY_SEPARATOR) === 0) {
+      echo $full;
+    }
+  ')
+  if [ -n "$SC_ICON_PATH" ] && [ -f "$SC_ICON_PATH" ]; then
+    cp -f "$SC_ICON_PATH" /var/www/html/favicon.ico
+    echo "SiteConfig: synced configured icon -> /var/www/html/favicon.ico"
+  fi
+
   # 站点配置健康检查：写错配置不阻塞启动，校验结果输出到容器启动日志
   if [ -f /var/www/html/site/site-config.json ]; then
-    php /speedtest/site-config-cli.php validate /var/www/html/site/site-config.json
+    php -d display_startup_errors=0 -d display_errors=0 /speedtest/site-config-cli.php validate /var/www/html/site/site-config.json
   fi
 
   # 若 site-config.json 配置了 serverList（多测速节点），覆盖默认的本机节点列表（重启生效）
   if [ -f /var/www/html/site/site-config.json ]; then
-    php /speedtest/site-config-cli.php serverlist /var/www/html/site/site-config.json /var/www/html/server-list.json
+    php -d display_startup_errors=0 -d display_errors=0 /speedtest/site-config-cli.php serverlist /var/www/html/site/site-config.json /var/www/html/server-list.json
   fi
 fi
 
@@ -295,37 +335,63 @@ if [[ "$TELEMETRY" == "true" && ("$MODE" == "frontend" || "$MODE" == "standalone
   fi
 
   if [ "$MODE" == "frontend" ]; then
-    mkdir /var/www/html/backend
+    mkdir -p /var/www/html/backend
     cp /speedtest/backend/getIP_util.php /var/www/html/backend
   fi
 
-  if [ "$DB_TYPE" == "mysql" ]; then
-    sed -i 's/$db_type = '\''.*'\''/$db_type = '\'$DB_TYPE\''/g' /var/www/html/results/telemetry_settings.php
-    sed -i 's/$MySql_username = '\''.*'\''/$MySql_username = '\'$DB_USERNAME\''/g' /var/www/html/results/telemetry_settings.php
-    sed -i 's/$MySql_password = '\''.*'\''/$MySql_password = '\'$DB_PASSWORD\''/g' /var/www/html/results/telemetry_settings.php
-    sed -i 's/$MySql_hostname = '\''.*'\''/$MySql_hostname = '\'$DB_HOSTNAME\''/g' /var/www/html/results/telemetry_settings.php
-    sed -i 's/$MySql_databasename = '\''.*'\''/$MySql_databasename = '\'$DB_NAME\''/g' /var/www/html/results/telemetry_settings.php
-    if [ "$DB_PORT" != "" ]; then
-      sed -i 's/$MySql_port = '\''.*'\''/$MySql_port = '\'$DB_PORT\''/g' /var/www/html/results/telemetry_settings.php
-    fi
-  elif [ "$DB_TYPE" == "postgresql" ]; then
-    sed -i 's/$db_type = '\''.*'\''/$db_type = '\'$DB_TYPE\''/g' /var/www/html/results/telemetry_settings.php
-    sed -i 's/$PostgreSql_username = '\''.*'\''/$PostgreSql_username = '\'$DB_USERNAME\''/g' /var/www/html/results/telemetry_settings.php
-    sed -i 's/$PostgreSql_password = '\''.*'\''/$PostgreSql_password = '\'$DB_PASSWORD\''/g' /var/www/html/results/telemetry_settings.php
-    sed -i 's/$PostgreSql_hostname = '\''.*'\''/$PostgreSql_hostname = '\'$DB_HOSTNAME\''/g' /var/www/html/results/telemetry_settings.php
-    sed -i 's/$PostgreSql_databasename = '\''.*'\''/$PostgreSql_databasename = '\'$DB_NAME\''/g' /var/www/html/results/telemetry_settings.php
-  else
-    sed -i s/\$db_type\ =\ \'.*\'/\$db_type\ =\ \'sqlite\'\/g /var/www/html/results/telemetry_settings.php
-  fi
+  # 使用 PHP var_export 安全写入数据库与统计页配置（密码含 / & ' \ $ 空格等特殊字符均不会破坏脚本或语法）
+  php -d display_startup_errors=0 -d display_errors=0 -r '
+    $f = "/var/www/html/results/telemetry_settings.php";
+    $c = file_get_contents($f);
+    $setStr = function (&$content, $var, $value) {
+      $exported = var_export((string) $value, true);
+      $pattern = "/\\\$" . preg_quote($var, "/") . "\\s*=\\s*[^;]+;/";
+      $content = preg_replace_callback($pattern, function () use ($var, $exported) {
+        return "\$" . $var . " = " . $exported . ";";
+      }, $content, 1);
+    };
+    $setBool = function (&$content, $var, $flag) {
+      $lit = $flag ? "true" : "false";
+      $pattern = "/\\\$" . preg_quote($var, "/") . "\\s*=\\s*[^;]+;/";
+      $content = preg_replace_callback($pattern, function () use ($var, $lit) {
+        return "\$" . $var . " = " . $lit . ";";
+      }, $content, 1);
+    };
 
-  # Override SQLite database path for Docker environment
-  # In Docker, we use /database/db.sql which is outside the web-accessible directory
-  sed -i s/\$Sqlite_db_file\ =\ .*\'/\$Sqlite_db_file=\'\\\/database\\\/db.sql\'/g /var/www/html/results/telemetry_settings.php
-  sed -i s/\$stats_password\ =\ \'.*\'/\$stats_password\ =\ \'$PASSWORD\'/g /var/www/html/results/telemetry_settings.php
+    $dbType = (string) getenv("DB_TYPE");
+    if ($dbType === "mysql") {
+      $setStr($c, "db_type", "mysql");
+      $setStr($c, "MySql_username", getenv("DB_USERNAME"));
+      $setStr($c, "MySql_password", getenv("DB_PASSWORD"));
+      $setStr($c, "MySql_hostname", getenv("DB_HOSTNAME"));
+      $setStr($c, "MySql_databasename", getenv("DB_NAME"));
+      $dbPort = (string) getenv("DB_PORT");
+      if ($dbPort !== "") {
+        $setStr($c, "MySql_port", $dbPort);
+      }
+    } elseif ($dbType === "postgresql") {
+      $setStr($c, "db_type", "postgresql");
+      $setStr($c, "PostgreSql_username", getenv("DB_USERNAME"));
+      $setStr($c, "PostgreSql_password", getenv("DB_PASSWORD"));
+      $setStr($c, "PostgreSql_hostname", getenv("DB_HOSTNAME"));
+      $setStr($c, "PostgreSql_databasename", getenv("DB_NAME"));
+    } else {
+      $setStr($c, "db_type", "sqlite");
+    }
+
+    $setStr($c, "Sqlite_db_file", "/database/db.sql");
+    $setStr($c, "stats_password", getenv("PASSWORD"));
+    $setBool($c, "enable_id_obfuscation", getenv("ENABLE_ID_OBFUSCATION") === "true");
+    $setBool($c, "redact_ip_addresses", getenv("REDACT_IP_ADDRESSES") === "true");
+
+    $maskRecent = getenv("MASK_RECENT_IPS") === "true" ? "true" : "false";
+    $c .= "\n\$mask_recent_ips = " . $maskRecent . ";\n";
+
+    file_put_contents($f, $c);
+  '
 
   if [ "$ENABLE_ID_OBFUSCATION" == "true" ]; then
-    sed -i s/\$enable_id_obfuscation\ =\ .*\;/\$enable_id_obfuscation\ =\ true\;/g /var/www/html/results/telemetry_settings.php
-    if [ ! -z "$OBFUSCATION_SALT" ]; then
+    if [ -n "$OBFUSCATION_SALT" ]; then
       if [[ "$OBFUSCATION_SALT" =~ ^0x[0-9a-fA-F]+$ ]]; then
         echo "<?php" > /var/www/html/results/idObfuscation_salt.php
         echo "\$OBFUSCATION_SALT = $OBFUSCATION_SALT;" >> /var/www/html/results/idObfuscation_salt.php
@@ -335,15 +401,16 @@ if [[ "$TELEMETRY" == "true" && ("$MODE" == "frontend" || "$MODE" == "standalone
     fi
   fi
 
-  if [ "$REDACT_IP_ADDRESSES" == "true" ]; then
-    sed -i s/\$redact_ip_addresses\ =\ .*\;/\$redact_ip_addresses\ =\ true\;/g /var/www/html/results/telemetry_settings.php
-  fi
-
   mkdir -p /database/
   if is_alpine; then
     chown -R apache /database/
   else
     chown -R www-data /database/
+  fi
+else
+  # 未开启遥测时，关闭经典页遥测上报，避免向不存在的 results/telemetry.php 发 404 请求
+  if [ -f /var/www/html/index-classic.html ]; then
+    sed -i 's/s\.setParameter("telemetry_level", "basic")/s.setParameter("telemetry_level", "off")/' /var/www/html/index-classic.html
   fi
 fi
 

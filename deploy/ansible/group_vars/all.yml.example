@@ -1,0 +1,68 @@
+---
+# 复制为 group_vars/all.yml 后按需填写（生产密码建议用 ansible-vault encrypt 加密）：
+#   cp group_vars/all.yml.example group_vars/all.yml
+
+# ---- 基础部署参数 ----
+librespeed_deploy_dir: "/docker/librespeed"
+librespeed_project_name: "librespeed"
+librespeed_image: "ghcr.io/fangyuan2357/speedtest:latest"
+librespeed_pg_image: "postgres:18-alpine"
+librespeed_http_port: 80
+librespeed_timezone: "Asia/Shanghai"
+
+# 部署模式：standalone（默认完整站点+数据库）| backend（纯远端测速节点，不部署 PostgreSQL）
+librespeed_mode: "standalone"
+
+# 若目标机尚未安装 Docker，设为 true 可跨 Rocky/RHEL 与 Ubuntu/Debian 自动安装
+librespeed_install_docker: false
+# 是否自动识别并配置系统防火墙（RHEL/Rocky -> firewalld，Ubuntu/Debian -> ufw）
+librespeed_manage_firewall: true
+# 部署前是否拉取最新镜像（离线环境请设为 false）
+librespeed_pull_image: true
+
+# ---- 安全与遥测参数（请务必替换默认占位密码！） ----
+librespeed_postgres_password: "请替换为数据库强密码"
+librespeed_stats_password: "请替换为统计页口令"
+librespeed_telemetry: true
+librespeed_enable_stats: false
+# 首页「最近 7 日测速记录」是否对客户端 IP 末段脱敏（如 10.10.*.*）
+librespeed_mask_recent_ips: false
+librespeed_redact_ip_addresses: false
+
+# ---- 站点品牌定制（将自动生成 site/site-config.json） ----
+librespeed_site_name: "示例大学"
+librespeed_title_zh: "示例大学网络测速"
+librespeed_title_en: "Example University Network Speed Test"
+librespeed_footer_zh: "本测速服务器由示例大学网络信息中心提供"
+librespeed_footer_en: "Speed test server provided by Example University Network Center."
+librespeed_privacy_email: "netadmin@example.edu.cn"
+
+# 可选：控制机上的校徽/图标源文件路径（留空则不上传也不在页面显示）
+# 例如：librespeed_logo_src: "{{ playbook_dir }}/files/logo.png"
+librespeed_logo_src: ""
+librespeed_logo_filename: "logo.png"
+librespeed_icon_src: ""
+librespeed_icon_filename: "icon.png"
+
+# 校园网段标签（支持 IPv4/IPv6 与裸 IP）
+librespeed_ip_segments:
+  - cidr: "10.10.0.0/16"
+    zh: "主校区校园网"
+    en: "Main Campus Network"
+  - cidr: "10.20.0.0/16"
+    zh: "东校区校园网"
+    en: "East Campus Network"
+
+# 最近测速表格列（单节点时服务端自动隐藏 node）
+librespeed_recent_columns:
+  - time
+  - clientIp
+  - dl
+  - ul
+
+# 多测速节点列表（留空则仅使用本机节点；推荐协议相对地址 //域名/backend 以兼容 HTTPS）
+librespeed_server_list: []
+#  - name: "异地测速点"
+#    server: "//speedtest-node.example.edu.cn/backend"
+#  - name: "本机节点"
+#    server: "/backend"

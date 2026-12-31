@@ -1,0 +1,51 @@
+---
+- name: Verify LibreSpeed frontend and site-config API (standalone / frontend / dual)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ librespeed_http_port }}/site-config.php?action=config"
+    method: GET
+    status_code: 200
+    return_content: true
+  register: _librespeed_cfg_check
+  until: >-
+    _librespeed_cfg_check.status == 200 and
+    (_librespeed_cfg_check.json is defined) and
+    (_librespeed_cfg_check.json.ok | default(false))
+  retries: 20
+  delay: 2
+  when: librespeed_mode != 'backend'
+
+- name: Verify LibreSpeed backend endpoints (MODE=backend)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ librespeed_http_port }}/backend/empty.php"
+    method: GET
+    status_code: 200
+  register: _librespeed_backend_check
+  until: _librespeed_backend_check.status == 200
+  retries: 20
+  delay: 2
+  when: librespeed_mode == 'backend'
+
+- name: Verify PostgreSQL speedtest_users table is initialized
+  ansible.builtin.command:
+    cmd: >-
+      docker compose exec -T pg
+      psql -U {{ librespeed_postgres_user }} -d {{ librespeed_postgres_db }}
+      -tAc "SELECT count(*) FROM speedtest_users;"
+    chdir: "{{ librespeed_deploy_dir }}"
+  register: _librespeed_pg_check
+  changed_when: false
+  until: _librespeed_pg_check.rc == 0
+  retries: 10
+  delay: 2
+  when: librespeed_mode != 'backend' and librespeed_telemetry | bool
+
+- name: Display deployment verification summary
+  ansible.builtin.debug:
+    msg: >-
+      LibreSpeed ({{ librespeed_mode }}) 已就绪，监听端口 {{ librespeed_http_port }}
+      {% if librespeed_mode != 'backend' %}
+      ，当前站点标题：{{ _librespeed_cfg_check.json.titleZh | default('N/A') }}
+      {% endif %}
+      {% if librespeed_mode != 'backend' and librespeed_telemetry | bool %}
+      ，数据库已有测速记录数：{{ _librespeed_pg_check.stdout | trim }}
+      {% endif %}

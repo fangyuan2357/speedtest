@@ -396,17 +396,17 @@
   }
 
   /**
-   * 判断某 IPv4 是否命中 CIDR。
+   * 判断某 IPv4 是否命中 CIDR（也支持无掩码的裸 IP，按 /32 处理）。
    * @param {string} ip
    * @param {string} cidr
    * @returns {boolean}
    */
   function ipv4InCidr(ip, cidr) {
-    var parts = cidr.split("/");
-    if (parts.length !== 2) return false;
+    var parts = String(cidr || "").trim().split("/");
+    if (parts.length !== 1 && parts.length !== 2) return false;
     var baseInt = ipv4ToInt(parts[0]);
     var ipInt = ipv4ToInt(ip);
-    var prefix = Number(parts[1]);
+    var prefix = parts.length === 1 ? 32 : Number(parts[1]);
     if (baseInt == null || ipInt == null || Number.isNaN(prefix) || prefix < 0 || prefix > 32) {
       return false;
     }
@@ -481,15 +481,15 @@
   }
 
   /**
-   * 判断某 IPv6 是否命中 CIDR（前缀长度 0–128）。
+   * 判断某 IPv6 是否命中 CIDR（前缀长度 0–128；也支持无掩码的裸 IP，按 /128 处理）。
    * @param {string} ip
    * @param {string} cidr
    * @returns {boolean}
    */
   function ipv6InCidr(ip, cidr) {
-    var parts = String(cidr || "").split("/");
-    if (parts.length !== 2) return false;
-    var prefix = Number(parts[1]);
+    var parts = String(cidr || "").trim().split("/");
+    if (parts.length !== 1 && parts.length !== 2) return false;
+    var prefix = parts.length === 1 ? 128 : Number(parts[1]);
     if (Number.isNaN(prefix) || prefix < 0 || prefix > 128) return false;
     var netH = ipv6ToHextets(parts[0]);
     var ipH = ipv6ToHextets(ip);
@@ -528,7 +528,7 @@
   }
 
   /**
-   * 根据 IPv6 段映射返回校园网络标签（按当前语言）。
+   * 根据 IPv6 段映射返回校园网络标签（按当前语言，缺省回退另一语言）。
    * @param {string} ip
    * @returns {string}
    */
@@ -537,7 +537,7 @@
     for (var i = 0; i < segs.length; i++) {
       var seg = segs[i];
       if (ipv6InCidr(ip, seg.cidr)) {
-        return lang === LANG_ZH ? seg.zh : seg.en;
+        return lang === LANG_ZH ? (seg.zh || seg.en || "") : (seg.en || seg.zh || "");
       }
     }
     return "";
@@ -555,7 +555,7 @@
       for (var i = 0; i < segs.length; i++) {
         var seg4 = segs[i];
         if (ipv4InCidr(v4, seg4.cidr)) {
-          return lang === LANG_ZH ? seg4.zh : seg4.en;
+          return lang === LANG_ZH ? (seg4.zh || seg4.en || "") : (seg4.en || seg4.zh || "");
         }
       }
     }
@@ -693,8 +693,10 @@
 
   /**
    * 从 results/recent_week.php 拉取最近一周最多 10 条记录并填充表格。
+   * 当 TELEMETRY=false（接口返回 404）时静默隐藏面板，不在首页显示错误提示。
    */
   function loadRecentTestsTable() {
+    var panel = document.getElementById("recentTestsPanel");
     var body = document.getElementById("recentTestsBody");
     var status = document.getElementById("recentTestsStatus");
     if (!body) return;
@@ -711,10 +713,21 @@
 
     fetch("results/recent_week.php")
       .then(function (r) {
+        if (r.status === 404) {
+          return { __telemetryDisabled: true };
+        }
+        if (!r.ok) {
+          throw new Error("HTTP " + r.status);
+        }
         return r.json();
       })
       .then(function (data) {
         if (seq !== recentLoadSeq) return;
+        if (data && data.__telemetryDisabled) {
+          if (panel) panel.style.display = "none";
+          return;
+        }
+        if (panel) panel.style.display = "";
         if (!data || !data.ok || !Array.isArray(data.rows)) {
           if (status) {
             status.textContent = t("recentTestsError");

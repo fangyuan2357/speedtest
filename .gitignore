@@ -16,3 +16,11 @@ docker/test/*.bak
 
 # 学校定制部署目录（含具体学校的校徽/文案；如需公开请自行脱敏或改放私有仓库）
 docker/site/
+deploy/site/
+deploy/.env
+deploy/ansible/inventory.ini
+deploy/ansible/group_vars/all.yml
+deploy/ansible/host_vars/*.yml
+!deploy/ansible/host_vars/*.example.yml
+
+
