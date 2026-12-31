@@ -357,7 +357,7 @@ function getRecentSpeedtestUsersLastWeek($limit = 10, $days = 7)
             case 'mysql':
                 $sql = sprintf(
                     'SELECT `timestamp` AS ts, ip, dl, ul, ping, jitter, extra FROM speedtest_users
-                    WHERE `timestamp` >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL %d DAY)
+                    WHERE `timestamp` >= DATE_SUB(NOW(), INTERVAL %d DAY)
                     ORDER BY `timestamp` DESC
                     LIMIT %d',
                     $days,

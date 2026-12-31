@@ -70,11 +70,16 @@ function scc_validate($jsonPath)
     }
 
     // 资源文件存在性（logo/icon）
+    $siteDir = realpath(dirname($jsonPath));
     foreach (['logo', 'icon'] as $asset) {
         $rel = $default[$asset];
-        $full = realpath(dirname($jsonPath) . '/' . $rel);
-        if ($full === false || !is_file($full)) {
-            scc_log('WARN', "{$asset} 文件缺失：{$rel}（建议补齐）");
+        if ($rel === '') {
+            scc_log('INFO', "未配置 {$asset}（留空则不显示）");
+            continue;
+        }
+        $full = $siteDir !== false ? realpath($siteDir . '/' . $rel) : false;
+        if ($full === false || !is_file($full) || !str_starts_with($full, $siteDir . DIRECTORY_SEPARATOR)) {
+            scc_log('WARN', "{$asset} 文件缺失或路径非法：{$rel}（建议补齐）");
         } else {
             scc_log('OK', "{$asset}：{$rel}");
         }

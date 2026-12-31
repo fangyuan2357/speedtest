@@ -95,7 +95,30 @@ function sc_cidr_parse($cidr)
         }
     }
 
-    return ['ok' => true, 'bits' => $bits];
+    return ['ok' => true, 'ip' => $ipPart, 'bits' => $bits, 'normalized' => $ipPart . '/' . $bits];
+}
+
+/**
+ * 校验相对资源路径是否安全（禁止绝对路径、协议前缀与目录穿越）。
+ *
+ * @param mixed $rel 原始路径
+ * @return string 合法相对路径，不合法返回空串
+ */
+function sc_safe_rel_asset($rel)
+{
+    if (!is_string($rel)) {
+        return '';
+    }
+    $rel = trim(str_replace('\\', '/', $rel));
+    if ($rel === '' || $rel[0] === '/' || strpos($rel, '://') !== false || strpos($rel, "\0") !== false) {
+        return '';
+    }
+    foreach (explode('/', $rel) as $seg) {
+        if ($seg === '' || $seg === '.' || $seg === '..') {
+            return '';
+        }
+    }
+    return $rel;
 }
 
 /**
@@ -181,6 +204,17 @@ function sc_normalize($json)
     if ($titleZh === '') {
         $titleZh = $base['titleZh'];
     }
+    $rawLogo = isset($raw['logo']) && is_string($raw['logo']) ? trim($raw['logo']) : '';
+    $rawIcon = isset($raw['icon']) && is_string($raw['icon']) ? trim($raw['icon']) : '';
+    $logo = sc_safe_rel_asset($rawLogo);
+    $icon = sc_safe_rel_asset($rawIcon);
+    if ($rawLogo !== '' && $logo === '') {
+        $warnings[] = "default.logo 路径不合法「{$rawLogo}」，已忽略";
+    }
+    if ($rawIcon !== '' && $icon === '') {
+        $warnings[] = "default.icon 路径不合法「{$rawIcon}」，已忽略";
+    }
+
     $default = [
         'name' => isset($raw['name']) && is_string($raw['name']) && $raw['name'] !== '' ? $raw['name'] : $base['name'],
         'titleZh' => trim($titleZh),
@@ -188,12 +222,12 @@ function sc_normalize($json)
             ? trim($raw['titleEn']) : trim($titleZh),
         'footerZh' => isset($raw['footerZh']) && is_string($raw['footerZh']) ? trim($raw['footerZh']) : '',
         'footerEn' => isset($raw['footerEn']) && is_string($raw['footerEn']) ? trim($raw['footerEn']) : '',
-        'logo' => isset($raw['logo']) && is_string($raw['logo']) && $raw['logo'] !== '' ? $raw['logo'] : '',
-        'icon' => isset($raw['icon']) && is_string($raw['icon']) && $raw['icon'] !== '' ? $raw['icon'] : '',
+        'logo' => $logo,
+        'icon' => $icon,
     ];
-    // 以资源相对路径形式输出，供前端直接使用（未配置图片时为空串，前端自动隐藏）
-    $default['logoUrl'] = $default['logo'] !== '' ? 'site/' . $default['logo'] : '';
-    $default['iconUrl'] = $default['icon'] !== '' ? 'site/' . $default['icon'] : '';
+    // 以安全相对路径形式输出，供前端直接使用（未配置图片时为空串，前端自动隐藏）
+    $default['logoUrl'] = $default['logo'] !== '' ? 'site-config.php?action=logo' : '';
+    $default['iconUrl'] = $default['icon'] !== '' ? 'site-config.php?action=icon' : '';
 
     // ---- 隐私政策联系邮箱：顶层 privacyEmail 优先，兼容放在 default 内 ----
     $privacyEmail = '';
@@ -220,7 +254,7 @@ function sc_normalize($json)
                 continue;
             }
             $ipSegments[] = [
-                'cidr' => trim($seg['cidr']),
+                'cidr' => $parsed['normalized'],
                 'zh' => isset($seg['zh']) && is_string($seg['zh']) ? trim($seg['zh']) : '',
                 'en' => isset($seg['en']) && is_string($seg['en']) ? trim($seg['en']) : '',
             ];
@@ -267,12 +301,16 @@ function sc_load_config()
         } else {
             $result = sc_normalize($json);
             if ($result['ok']) {
-                // 解析成功 → 落盘 last-good 副本（失败不影响主流程）
-                @file_put_contents(
-                    SC_LAST_GOOD_FILE,
-                    json_encode($result['data'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT),
-                    LOCK_EX
-                );
+                // 仅在首次或源文件有更新时落盘 last-good 副本，避免高并发下每次请求都写盘争锁
+                $srcMtime = (int) @filemtime(SC_SITE_CONFIG_FILE);
+                $lgMtime = is_file(SC_LAST_GOOD_FILE) ? (int) @filemtime(SC_LAST_GOOD_FILE) : 0;
+                if ($lgMtime === 0 || $srcMtime >= $lgMtime) {
+                    @file_put_contents(
+                        SC_LAST_GOOD_FILE,
+                        json_encode($result['data'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT),
+                        LOCK_EX
+                    );
+                }
                 return $result;
             }
         }
@@ -293,7 +331,6 @@ function sc_load_config()
     $result['warnings'][] = "无可用配置，已回退内置默认（{$result['error']}）";
     $result['error'] = '未找到可用配置';
     $result['ok'] = true;
-    $fbWarnings = [];
     $result['data'] = [
         'privacyEmail' => '',
         'default' => [
@@ -310,7 +347,6 @@ function sc_load_config()
         'ipSegments' => [],
         'recentColumns' => ['time', 'clientIp', 'dl', 'ul'],
     ];
-    unset($fbWarnings);
     return $result;
 }
 
@@ -322,8 +358,8 @@ function sc_load_config()
  */
 function sc_asset_path($rel)
 {
-    $rel = str_replace('\\', '/', (string) $rel);
-    if ($rel === '' || $rel[0] === '/') {
+    $rel = sc_safe_rel_asset($rel);
+    if ($rel === '') {
         return null;
     }
     $base = realpath(SC_ASSET_ROOT);
@@ -331,10 +367,31 @@ function sc_asset_path($rel)
         return null;
     }
     $full = realpath($base . '/' . $rel);
-    if ($full === false || $full === $base) {
+    if ($full === false || $full === $base || !is_file($full)) {
         return null;
     }
     return str_starts_with($full, $base . DIRECTORY_SEPARATOR) ? $full : null;
+}
+
+/**
+ * 根据图片扩展名返回对应 MIME 类型。
+ *
+ * @param string $file 文件路径
+ * @return string
+ */
+function sc_image_content_type($file)
+{
+    $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+    $map = [
+        'png' => 'image/png',
+        'svg' => 'image/svg+xml',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'webp' => 'image/webp',
+        'gif' => 'image/gif',
+        'ico' => 'image/x-icon',
+    ];
+    return isset($map[$ext]) ? $map[$ext] : 'application/octet-stream';
 }
 
 /**
@@ -366,7 +423,7 @@ function sc_respond_config($data)
 }
 
 /**
- * 输出站点图片资源（校徽 / 图标）PNG，带 Last-Modified 支持 304、private 缓存。
+ * 输出站点图片资源（校徽 / 图标），按扩展名设置 Content-Type，带 Last-Modified 支持 304。
  *
  * @param array<string, mixed> $data  归一化后的配置数据
  * @param string $field 配置字段名：logo 或 icon
@@ -374,18 +431,10 @@ function sc_respond_config($data)
  */
 function sc_respond_image($data, $field)
 {
-    // 指定资源缺失时回退约定的同名文件，再失败返回 404
-    $fallback = ($field === 'logo') ? 'logo.png' : 'icon.png';
-    $candidates = [$data['default'][$field], $fallback];
-    $file = null;
-    foreach ($candidates as $rel) {
-        $file = sc_asset_path($rel);
-        if ($file !== null && is_readable($file)) {
-            break;
-        }
-        $file = null;
-    }
-    if ($file === null) {
+    // 配置留空时直接返回 404，不回退读取目录内残留文件
+    $rel = isset($data['default'][$field]) ? (string) $data['default'][$field] : '';
+    $file = $rel !== '' ? sc_asset_path($rel) : null;
+    if ($file === null || !is_readable($file)) {
         header('Cache-Control: no-store');
         http_response_code(404);
         return;
@@ -401,7 +450,7 @@ function sc_respond_image($data, $field)
         }
     }
 
-    header('Content-Type: image/png');
+    header('Content-Type: ' . sc_image_content_type($file));
     header('Cache-Control: private, max-age=3600');
     header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
     header('X-Content-Type-Options: nosniff');

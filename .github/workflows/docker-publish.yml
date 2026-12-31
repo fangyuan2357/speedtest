@@ -6,6 +6,7 @@ name: Docker
 # documentation.
 
 on:
+  workflow_dispatch:
   schedule:
     - cron: '30 20 * * Sun'
   push:
@@ -13,7 +14,7 @@ on:
     # Publish semver tags as releases.
     tags: ["v*.*.*"]
   pull_request:
-    branches: ["{{is_default_branch}}"]
+    branches: ["master"]
   release:
     types: [published]
 
@@ -48,6 +49,22 @@ jobs:
       - name: Run Playwright tests
         run: npm run test:e2e
 
+      - name: Smoke test Alpine image startup
+        run: |
+          docker build -f Dockerfile.alpine -t speedtest-alpine-smoke .
+          cid=$(docker run -d -p 18189:8080 -e MODE=standalone speedtest-alpine-smoke)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18189/site-config.php?action=config | grep -q '"ok":true'; then
+              echo "Alpine smoke test passed"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$cid" || true
+          echo "Alpine smoke test failed" >&2
+          exit 1
+
   build:
     needs: e2e
     runs-on: ubuntu-latest
@@ -74,7 +91,7 @@ jobs:
 
       # Fetch the ipinfo database file using curl if API key is defined
       - name: Fetch DB from ipinfo.io
-        # IPINFO_APIKEY is set in https://github.com/librespeed/speedtest/settings/secrets/actions
+        # IPINFO_APIKEY is optional; set in repository Actions secrets if needed
         run: |
           if [ -z "${{ secrets.IPINFO_APIKEY }}" ]; then
             echo "Warning: IPINFO_APIKEY is not defined."
@@ -92,7 +109,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      # Login against a Docker registry except on PR
+      # Login against GHCR except on PR
       # https://github.com/docker/login-action
       - name: Log into registry ${{ env.REGISTRY }}
         if: github.event_name != 'pull_request'
@@ -102,13 +119,38 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Optional: also log into Docker Hub if DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets are configured
+      - name: Log into Docker Hub
+        if: github.event_name != 'pull_request' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Determine target registries
+        id: targets
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_REPO: ${{ secrets.DOCKERHUB_REPO }}
+        run: |
+          {
+            echo "images<<EOF"
+            echo "${{ matrix.image }}"
+            if [ "${{ github.event_name }}" != "pull_request" ] && [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+              repo_name="${DOCKERHUB_REPO:-speedtest}"
+              echo "docker.io/${DOCKERHUB_USERNAME}/${repo_name}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       # Extract metadata (tags, labels) for Docker
       # https://github.com/docker/metadata-action
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ matrix.image }}
+          images: ${{ steps.targets.outputs.images }}
           tags: |
             type=ref,event=branch,suffix=${{ matrix.flavour }}
             type=ref,event=pr,suffix=${{ matrix.flavour }}

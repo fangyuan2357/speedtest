@@ -10,10 +10,14 @@
       name="description"
       content="Free and Open Source Speedtest. Run it right now in your browser, or self-host on a PHP, Golang, Rust or Node server. License: LGPL."
     />
-    <link rel="icon" type="image/png" href="branding/icon.png" sizes="32x32" />
-    <link rel="icon" type="image/png" href="branding/icon.png" sizes="192x192" />
-    <link rel="apple-touch-icon" href="branding/icon.png" />
+    <link rel="icon" type="image/png" href="site-config.php?action=icon" sizes="32x32" />
+    <link rel="icon" type="image/png" href="site-config.php?action=icon" sizes="192x192" />
+    <link rel="apple-touch-icon" href="site-config.php?action=icon" />
     <script type="text/javascript" src="speedtest.js"></script>
+    <script type="text/javascript">
+      // Set this to a different URL to load the server list from another location.
+      var SPEEDTEST_SERVERS = "server-list.json";
+    </script>
     <script type="text/javascript" src="javascript/index.js"></script>
     <link rel="stylesheet" type="text/css" href="styling/index.css" />
     <title>LibreSpeed - Free and Open Source Speedtest</title>
@@ -21,14 +25,7 @@
 
   <body>
     <header>
-      <img
-        class="site-brand-logo"
-        src="branding/logo.png"
-        alt=""
-        width="640"
-        height="120"
-        decoding="async"
-      />
+      <img class="site-brand-logo" alt="" decoding="async" style="display:none" />
     </header>
     <main>
       <h1>Free and Open Source Speedtest.</h1>
@@ -157,5 +154,6 @@
       </section>
       <button id="close-privacy">Close</button>
     </dialog>
+    <script type="text/javascript" src="site-config.js" defer></script>
   </body>
 </html>

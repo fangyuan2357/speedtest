@@ -20,15 +20,21 @@ x-shared:
 
 services:
   pg:
-    image: postgres:alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_PASSWORD: "ChangeMe_DB_123!"
       POSTGRES_USER: "librespeed"
+      POSTGRES_DB: "librespeed"
       TZ: "Asia/Shanghai"
       PGTZ: "Asia/Shanghai"
     volumes:
-      - ../../results/telemetry_postgresql.sql:/docker-entrypoint-initdb.d/01-init.sql
-      - pg_data:/var/lib/postgresql/data
+      - ../../results/telemetry_postgresql.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U librespeed -d librespeed"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 
   speedtest-debian-pg:
@@ -50,7 +56,8 @@ services:
       # 学校定制目录（只读挂载）。镜像内没有校名和校徽；换学校时替换这个目录后重启容器
       - ../../docker/site:/speedtest-site:ro
     depends_on:
-      - pg
+      pg:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

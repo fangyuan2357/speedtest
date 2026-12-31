@@ -1,4 +1,4 @@
-FROM php:8-alpine
+FROM php:8.5-alpine
 RUN apk add --quiet --no-cache \
     bash \
     apache2 \
@@ -14,12 +14,6 @@ RUN apk add --quiet --no-cache \
     php-pgsql \
     php-session \
     php-sqlite3
-
-# # use docker-php-extension-installer for automatically get the right packages installed
-# ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
-
-# # Install extensions
-# RUN install-php-extensions iconv gd pdo pdo_mysql pdo_pgsql pgsql
 
 RUN ln -sf /dev/stdout /var/log/apache2/access.log && \
     ln -sf /dev/stderr /var/log/apache2/error.log
@@ -42,6 +36,8 @@ COPY config.json /speedtest/
 COPY favicon.ico /speedtest/
 
 COPY docker/*.php /speedtest/
+COPY site-config.php /speedtest/
+COPY docker/default-site/ /speedtest/docker-site/
 COPY docker/entrypoint.sh /
 
 # Prepare default environment variables
@@ -51,19 +47,26 @@ ENV PASSWORD=password
 ENV TELEMETRY=false
 ENV ENABLE_ID_OBFUSCATION=false
 ENV REDACT_IP_ADDRESSES=false
+ENV MASK_RECENT_IPS=false
 ENV WEBPORT=8080
 ENV USE_NEW_DESIGN=false
+ENV FOOTER_NOTICE=
+ENV TITLE_EN=
+ENV TITLE_ZH=
+ENV FOOTER_NOTICE_EN=
+ENV FOOTER_NOTICE_ZH=
+ENV ENABLE_STATS=false
 
 # https://httpd.apache.org/docs/2.4/stopping.html#gracefulstop
 STOPSIGNAL SIGWINCH
 
 # Add labels for better metadata
-LABEL org.opencontainers.image.title="LibreSpeed"
-LABEL org.opencontainers.image.description="A Free and Open Source speed test that you can host on your server(s)"
-LABEL org.opencontainers.image.vendor="LibreSpeed"
-LABEL org.opencontainers.image.url="https://github.com/librespeed/speedtest"
-LABEL org.opencontainers.image.source="https://github.com/librespeed/speedtest"
-LABEL org.opencontainers.image.documentation="https://github.com/librespeed/speedtest/blob/master/doc_docker.md"
+LABEL org.opencontainers.image.title="LibreSpeed (Campus Custom Edition)"
+LABEL org.opencontainers.image.description="LibreSpeed with site-config.json branding, campus IP segment labels, and multi-node support"
+LABEL org.opencontainers.image.vendor="fangyuan2357"
+LABEL org.opencontainers.image.url="https://github.com/fangyuan2357/speedtest"
+LABEL org.opencontainers.image.source="https://github.com/fangyuan2357/speedtest"
+LABEL org.opencontainers.image.documentation="https://github.com/fangyuan2357/speedtest/blob/master/README.md"
 LABEL org.opencontainers.image.licenses="LGPL-3.0-or-later"
 
 # Add health check

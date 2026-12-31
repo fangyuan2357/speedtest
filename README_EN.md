@@ -19,18 +19,30 @@ This repository is a fork of **LibreSpeed v6.0.2** that adds a **site customizat
 
 ### Quick Start (Docker)
 
+#### Option 1: Pull pre-built image (recommended)
+
 ```bash
-# 1. Copy the blank template to your own directory (or see docker/site-config.example.json for a filled example)
+cd deploy
+cp .env.example .env && chmod 600 .env
+# Edit .env to set POSTGRES_PASSWORD and SPEEDTEST_PASSWORD
+
+cp -r ../docker/default-site ./site
+# Edit ./site/site-config.json and drop in your logo.png / icon.png
+
+docker compose up -d
+# After every config change, just restart (no image rebuild needed)
+docker compose restart speedtest
+```
+
+> Multi-arch images (`linux/amd64`, `linux/arm64`, `linux/arm/v7`) are automatically built and pushed by GitHub Actions to `ghcr.io/fangyuan2357/speedtest:latest` (and `:latest-alpine`). To also mirror to Docker Hub, configure `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (optional `DOCKERHUB_REPO`, default `speedtest`) in repository Actions secrets.
+
+#### Option 2: Build locally
+
+```bash
 cp -r docker/default-site docker/site
-
-# 2. Edit docker/site/site-config.json with your organization info; put your logos in the same directory (logo.png / icon.png)
-
-# 3. Replace the placeholder passwords in docker/test/docker-compose.yml, then build and start
-cd docker/test
-docker compose -p speedtest up -d --build
-
-# 4. After every config change, just restart (no image rebuild needed)
-docker compose -p speedtest restart speedtest-debian-pg
+docker build -t librespeed-speedtest:local .
+# Optional mirror for mainland China builds:
+# docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t librespeed-speedtest:local .
 ```
 
 ### site-config.json fields
@@ -114,6 +126,8 @@ Notes:
 | `TELEMETRY` | `false` | upstream | Enable storing test results (requires the DB_* variables below) |
 | `DB_TYPE` / `DB_HOSTNAME` / `DB_NAME` / `DB_USERNAME` / `DB_PASSWORD` | — | upstream | Telemetry database (postgresql / mysql / sqlite / mssql) |
 | `ENABLE_STATS` | `false` | **this fork** | Enable the online stats page `/results/stats.php` (login via `PASSWORD`) |
+| `MASK_RECENT_IPS` | `false` | **this fork** | Mask client IPs (`10.10.*.*`) in the public recent tests table while keeping full IPs in DB |
+| `REDACT_IP_ADDRESSES` | `false` | upstream | Redact client IPs (`0.0.0.0`) when storing telemetry |
 | `PASSWORD` | `password` | upstream | Login password for protected pages |
 | `TITLE` | `LibreSpeed` | upstream | **Deprecated**: no longer controls the page title; the title comes only from `titleZh`/`titleEn` in `site-config.json` |
 | `TITLE_ZH` / `TITLE_EN` | empty | **this fork** | **Deprecated**: same as `TITLE`, no longer controls the page title (kept for compatibility only) |
@@ -129,6 +143,7 @@ Notes:
 ### Further reading
 
 - [简体中文版说明](README.md)
+- `deploy/docker-compose.yaml` & `deploy/.env.example` — production Docker Compose template
 - `docker/test/README.md` — full deployment guide (Chinese; multi-node setup, validation, troubleshooting)
 - `docker/site-config.example.json` — complete example config (can be copied and modified)
 - Upstream docs: `doc_docker.md` (Docker), `doc.md` (manual PHP setup), `DEVELOPMENT.md` (development)

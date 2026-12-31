@@ -73,9 +73,13 @@
       }
       if (logoUrl) {
         img.src = logoUrl;
+        img.style.display = '';
         img.removeAttribute('width');
         img.removeAttribute('height');
         img.alt = cleanText(rule.name) || 'logo';
+      } else {
+        img.removeAttribute('src');
+        img.style.display = 'none';
       }
     }
   }
