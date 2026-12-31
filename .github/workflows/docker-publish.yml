@@ -119,14 +119,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Optional: also log into Docker Hub if DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets are configured
-      - name: Log into Docker Hub
-        if: github.event_name != 'pull_request' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
-        uses: docker/login-action@v4
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
       - name: Determine target registries
         id: targets
         env:
@@ -134,15 +126,26 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DOCKERHUB_REPO: ${{ secrets.DOCKERHUB_REPO }}
         run: |
+          dockerhub_enabled="false"
           {
             echo "images<<EOF"
             echo "${{ matrix.image }}"
             if [ "${{ github.event_name }}" != "pull_request" ] && [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
               repo_name="${DOCKERHUB_REPO:-speedtest}"
               echo "docker.io/${DOCKERHUB_USERNAME}/${repo_name}"
+              dockerhub_enabled="true"
             fi
             echo "EOF"
+            echo "dockerhub_enabled=${dockerhub_enabled}"
           } >> "$GITHUB_OUTPUT"
+
+      # Optional: also log into Docker Hub if DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets are configured
+      - name: Log into Docker Hub
+        if: steps.targets.outputs.dockerhub_enabled == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       # Extract metadata (tags, labels) for Docker
       # https://github.com/docker/metadata-action
