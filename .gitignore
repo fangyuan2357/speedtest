@@ -18,4 +18,9 @@ docker/test/*.bak
 docker/site/
 deploy/site/
 deploy/.env
+deploy/ansible/inventory.ini
+deploy/ansible/group_vars/all.yml
+deploy/ansible/host_vars/*.yml
+!deploy/ansible/host_vars/*.example.yml
+
 

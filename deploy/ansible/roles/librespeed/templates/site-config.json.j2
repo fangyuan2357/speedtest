@@ -1,0 +1,16 @@
+{% set site_cfg = {
+  "default": {
+    "name": librespeed_site_name,
+    "titleZh": librespeed_title_zh,
+    "titleEn": librespeed_title_en,
+    "footerZh": librespeed_footer_zh,
+    "footerEn": librespeed_footer_en,
+    "logo": (librespeed_logo_filename if (librespeed_logo_src | length > 0) else ""),
+    "icon": (librespeed_icon_filename if (librespeed_icon_src | length > 0) else "")
+  },
+  "privacyEmail": librespeed_privacy_email,
+  "ipSegments": librespeed_ip_segments,
+  "recentColumns": librespeed_recent_columns,
+  "serverList": librespeed_server_list
+} %}
+{{ site_cfg | to_nice_json(indent=2, ensure_ascii=False) }}

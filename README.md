@@ -19,35 +19,51 @@
 
 ### 快速开始（Docker）
 
-#### 方式一：直接拉取预构建镜像（推荐，无需本地构建）
+本仓库提供 **两种推荐自动化部署方式**（均基于预构建多架构镜像，免改代码、免本地构建）：
+
+#### 方式一：Rocky Linux / RHEL 系列一键脚本（单台快速落地）
+
+无需克隆整个仓库，直接在目标服务器上下载脚本即可自动准备目录、生成随机强密码 `.env`、放行 `firewalld` 并启动验证：
 
 ```bash
-# 1. 进入生产部署模板目录，准备环境变量（权限 600）
-cd deploy
-cp .env.example .env && chmod 600 .env
-# 编辑 .env，替换 POSTGRES_PASSWORD 和 SPEEDTEST_PASSWORD
+curl -fsSL https://raw.githubusercontent.com/fangyuan2357/speedtest/master/deploy/install-rhel.sh -o install-rhel.sh
+sudo bash install-rhel.sh
+# 若本机尚未安装 Docker，可加 INSTALL_DOCKER=true 自动安装：
+# sudo INSTALL_DOCKER=true bash install-rhel.sh
+```
 
-# 2. 复制空白模板为学校定制目录，填写 site-config.json 并放入校徽（logo.png / icon.png）
+> 离线环境支持通过 `OFFLINE_DIR=/path/to/delivery SPEEDTEST_IMAGE=librespeed-speedtest:v6.0.2 sudo -E bash install-rhel.sh` 使用离线交付包。
+
+#### 方式二：Ansible 跨系统自动化部署（推荐多系统 / 单台本机 / 多校集群）
+
+支持 **Rocky / RHEL / AlmaLinux（`firewalld`）** 与 **Ubuntu / Debian（`ufw`）**，模块清晰、幂等可重复执行，支持单机本机一键跑与多校区批量纳管（详见 [`deploy/ansible/README.md`](deploy/ansible/README.md)）：
+
+```bash
+cd deploy/ansible
+ansible-galaxy collection install -r requirements.yml
+cp group_vars/all.yml.example group_vars/all.yml   # 填写密码、校名、网段、节点
+
+# 单台本机直接部署（无需 SSH）
+ansible-playbook -i localhost, -c local site.yml -e @group_vars/all.yml
+
+# 多台 / 多校区远程批量部署
+cp inventory.example.ini inventory.ini
+ansible-playbook -i inventory.ini site.yml
+```
+
+#### 方式三：手动 Docker Compose / 本地源码构建
+
+```bash
+# 手动 Compose（使用预构建镜像）
+cd deploy && cp .env.example .env && chmod 600 .env
 cp -r ../docker/default-site ./site
-
-# 3. 启动（默认拉取 ghcr.io/fangyuan2357/speedtest:latest）
 docker compose up -d
 
-# 4. 之后每次修改 ./site/site-config.json 或校徽，只需重启容器（无需重建镜像）
-docker compose restart speedtest
+# 或本地源码构建（国内服务器可加阿里云 APT 源加速）
+docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t librespeed-speedtest:local .
 ```
 
 > 仓库已配置 GitHub Actions 自动构建并推送多架构镜像（`linux/amd64` / `linux/arm64` / `linux/arm/v7`）到 `ghcr.io/fangyuan2357/speedtest:latest`（以及 `:latest-alpine`）。如需同步推送到 Docker Hub，只需在仓库 Settings → Secrets → Actions 中配置 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`（可选 `DOCKERHUB_REPO`，默认 `speedtest`）。
-
-#### 方式二：本地源码构建（国内环境可启用阿里云 APT 源）
-
-```bash
-cp -r docker/default-site docker/site
-# 如在国内服务器本地构建，可传 --build-arg APT_MIRROR=mirrors.aliyun.com 加速
-docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t librespeed-speedtest:local .
-# 或使用开发测试编排：
-cd docker/test && docker compose -p speedtest up -d --build
-```
 
 ### site-config.json 完整字段
 

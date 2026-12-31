@@ -1,0 +1,8 @@
+---
+- name: Deploy LibreSpeed Campus Edition
+  hosts: "{{ target_hosts | default('all') }}"
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: librespeed

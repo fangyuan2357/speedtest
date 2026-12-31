@@ -1,0 +1,60 @@
+# 由 Ansible 自动生成 —— 请通过修改 Ansible 变量后重新执行 playbook 来更新
+name: ${COMPOSE_PROJECT_NAME:-{{ librespeed_project_name }}}
+
+services:
+{% if librespeed_mode != 'backend' and librespeed_telemetry | bool %}
+  pg:
+    image: {{ librespeed_pg_image }}
+    environment:
+      POSTGRES_USER: "{{ librespeed_postgres_user }}"
+      POSTGRES_DB: "{{ librespeed_postgres_db }}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      TZ: "{{ librespeed_timezone }}"
+      PGTZ: "{{ librespeed_timezone }}"
+    volumes:
+      - ${PG_INIT_SQL:-./telemetry_postgresql.sql}:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U {{ librespeed_postgres_user }} -d {{ librespeed_postgres_db }}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+{% endif %}
+  speedtest:
+    image: ${SPEEDTEST_IMAGE}
+    environment:
+      MODE: "{{ librespeed_mode }}"
+      TZ: "{{ librespeed_timezone }}"
+{% if librespeed_mode != 'backend' %}
+      PASSWORD: "${SPEEDTEST_PASSWORD}"
+      TELEMETRY: "{{ librespeed_telemetry | bool | lower }}"
+      ENABLE_STATS: "${ENABLE_STATS:-false}"
+      MASK_RECENT_IPS: "${MASK_RECENT_IPS:-false}"
+      REDACT_IP_ADDRESSES: "${REDACT_IP_ADDRESSES:-false}"
+{% if librespeed_telemetry | bool %}
+      DB_HOSTNAME: "pg"
+      DB_NAME: "{{ librespeed_postgres_db }}"
+      DB_USERNAME: "{{ librespeed_postgres_user }}"
+      DB_PASSWORD: "${POSTGRES_PASSWORD}"
+      DB_TYPE: "postgresql"
+{% endif %}
+{% endif %}
+    ports:
+      - "${HTTP_PORT:-{{ librespeed_http_port }}}:8080"
+{% if librespeed_mode != 'backend' %}
+    volumes:
+      - ${SITE_DIR:-./site}:/speedtest-site:ro
+{% endif %}
+{% if librespeed_mode != 'backend' and librespeed_telemetry | bool %}
+    depends_on:
+      pg:
+        condition: service_healthy
+{% endif %}
+    restart: unless-stopped
+{% if librespeed_mode != 'backend' and librespeed_telemetry | bool %}
+
+volumes:
+  pg_data:
+{% endif %}

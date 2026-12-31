@@ -1,0 +1,115 @@
+---
+- name: Validate required passwords are set and not placeholders (standalone/telemetry)
+  ansible.builtin.assert:
+    that:
+      - librespeed_postgres_password | length >= 8
+      - "'请替换' not in librespeed_postgres_password"
+      - librespeed_stats_password | length >= 6
+      - "'请替换' not in librespeed_stats_password"
+    fail_msg: >-
+      请先在 group_vars/all.yml 或 host_vars 中设置强密码
+      librespeed_postgres_password（至少 8 位）与 librespeed_stats_password（至少 6 位）。
+  when: librespeed_mode != 'backend' and librespeed_telemetry | bool
+
+- name: Validate HTTP port range
+  ansible.builtin.assert:
+    that:
+      - (librespeed_http_port | int) >= 1
+      - (librespeed_http_port | int) <= 65535
+    fail_msg: "librespeed_http_port 必须在 1-65535 之间"
+
+- name: Check whether Docker and docker compose plugin are available
+  ansible.builtin.command: docker compose version
+  register: _librespeed_compose_check
+  changed_when: false
+  failed_when: false
+
+- name: Install Docker CE on RedHat / Rocky / AlmaLinux family
+  when:
+    - _librespeed_compose_check.rc != 0
+    - librespeed_install_docker | bool
+    - ansible_facts['os_family'] == 'RedHat'
+  block:
+    - name: Install dnf-plugins-core
+      ansible.builtin.dnf:
+        name: dnf-plugins-core
+        state: present
+
+    - name: Add Docker CE repository file
+      ansible.builtin.get_url:
+        url: "{{ librespeed_docker_rhel_repo_url }}"
+        dest: /etc/yum.repos.d/docker-ce.repo
+        mode: "0644"
+
+    - name: Install Docker CE and Compose plugin (RHEL/Rocky)
+      ansible.builtin.dnf:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+
+- name: Install Docker CE on Debian / Ubuntu family
+  when:
+    - _librespeed_compose_check.rc != 0
+    - librespeed_install_docker | bool
+    - ansible_facts['os_family'] == 'Debian'
+  block:
+    - name: Install prerequisite packages for Docker APT repo
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+        state: present
+        update_cache: true
+
+    - name: Ensure /etc/apt/keyrings directory exists
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Download Docker GPG key
+      ansible.builtin.get_url:
+        url: "{{ librespeed_docker_debian_mirror }}/{{ ansible_facts['distribution'] | lower }}/gpg"
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Configure Docker APT repository
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [arch={{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}
+          signed-by=/etc/apt/keyrings/docker.asc]
+          {{ librespeed_docker_debian_mirror }}/{{ ansible_facts['distribution'] | lower }}
+          {{ ansible_facts['distribution_release'] }} stable
+        filename: docker
+        state: present
+
+    - name: Install Docker CE and Compose plugin (Debian/Ubuntu)
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+
+- name: Fail clearly if Docker / Compose is missing and auto-install is disabled
+  ansible.builtin.fail:
+    msg: >-
+      目标主机未检测到 Docker 或 docker compose 插件。
+      请先安装 Docker，或在变量中设置 librespeed_install_docker: true 以自动安装。
+  when:
+    - _librespeed_compose_check.rc != 0
+    - not (librespeed_install_docker | bool)
+
+- name: Ensure Docker daemon is enabled and running
+  ansible.builtin.systemd:
+    name: docker
+    state: started
+    enabled: true

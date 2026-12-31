@@ -1,0 +1,35 @@
+---
+- name: Gather system service facts to detect active firewall daemon
+  ansible.builtin.service_facts:
+
+- name: Allow HTTP service via firewalld (RHEL / Rocky / AlmaLinux, port 80)
+  ansible.posix.firewalld:
+    service: http
+    permanent: true
+    immediate: true
+    state: enabled
+  when:
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service'].state == 'running'
+    - (librespeed_http_port | int) == 80
+
+- name: Allow custom TCP port via firewalld (RHEL / Rocky / AlmaLinux)
+  ansible.posix.firewalld:
+    port: "{{ librespeed_http_port }}/tcp"
+    permanent: true
+    immediate: true
+    state: enabled
+  when:
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service'].state == 'running'
+    - (librespeed_http_port | int) != 80
+
+- name: Allow HTTP port via ufw (Ubuntu / Debian)
+  community.general.ufw:
+    rule: allow
+    port: "{{ librespeed_http_port | string }}"
+    proto: tcp
+    comment: "LibreSpeed HTTP"
+  when:
+    - ansible_facts.services['ufw.service'] is defined
+    - ansible_facts.services['ufw.service'].state == 'running'

@@ -19,31 +19,44 @@ This repository is a fork of **LibreSpeed v6.0.2** that adds a **site customizat
 
 ### Quick Start (Docker)
 
-#### Option 1: Pull pre-built image (recommended)
+Two turnkey deployment methods are included (both use pre-built multi-arch images — no code changes or local builds):
+
+#### Option 1: Rocky Linux / RHEL one-click script (single host)
 
 ```bash
-cd deploy
-cp .env.example .env && chmod 600 .env
-# Edit .env to set POSTGRES_PASSWORD and SPEEDTEST_PASSWORD
+curl -fsSL https://raw.githubusercontent.com/fangyuan2357/speedtest/master/deploy/install-rhel.sh -o install-rhel.sh
+sudo bash install-rhel.sh
+# Add INSTALL_DOCKER=true if Docker is not installed yet
+```
 
+#### Option 2: Cross-distro Ansible playbook (single host or multi-campus fleet)
+
+Supports **Rocky/RHEL/AlmaLinux (`firewalld`)** and **Ubuntu/Debian (`ufw`)**, both local single-host and multi-node SSH deployments (see [`deploy/ansible/README.md`](deploy/ansible/README.md)):
+
+```bash
+cd deploy/ansible
+ansible-galaxy collection install -r requirements.yml
+cp group_vars/all.yml.example group_vars/all.yml
+
+# Single host (local, no SSH needed)
+ansible-playbook -i localhost, -c local site.yml -e @group_vars/all.yml
+
+# Multi-host / multi-campus remote fleet
+cp inventory.example.ini inventory.ini
+ansible-playbook -i inventory.ini site.yml
+```
+
+#### Option 3: Manual Docker Compose / local build
+
+```bash
+cd deploy && cp .env.example .env && chmod 600 .env
 cp -r ../docker/default-site ./site
-# Edit ./site/site-config.json and drop in your logo.png / icon.png
-
 docker compose up -d
-# After every config change, just restart (no image rebuild needed)
-docker compose restart speedtest
+# Or build locally (with optional China mirror):
+# docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t librespeed-speedtest:local .
 ```
 
 > Multi-arch images (`linux/amd64`, `linux/arm64`, `linux/arm/v7`) are automatically built and pushed by GitHub Actions to `ghcr.io/fangyuan2357/speedtest:latest` (and `:latest-alpine`). To also mirror to Docker Hub, configure `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (optional `DOCKERHUB_REPO`, default `speedtest`) in repository Actions secrets.
-
-#### Option 2: Build locally
-
-```bash
-cp -r docker/default-site docker/site
-docker build -t librespeed-speedtest:local .
-# Optional mirror for mainland China builds:
-# docker build --build-arg APT_MIRROR=mirrors.aliyun.com -t librespeed-speedtest:local .
-```
 
 ### site-config.json fields
 
